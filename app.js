@@ -892,7 +892,45 @@
     el.morphPreviewAr.textContent = buildModifiedSentence();
   }
 
-  // ---- Suara / TTS (Web + Native Android) ----
+  // ---- Suara / TTS (Web + GitHub Pages + Native Android) ----
+  var sharedAudio = null;
+  var audioUnlocked = false;
+  var ttsWatchdog = null;
+  var SILENT_WAV_DATA_URI = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+  function getSharedAudio() {
+    if (!sharedAudio) {
+      sharedAudio = new Audio();
+      sharedAudio.preload = 'auto';
+    }
+    return sharedAudio;
+  }
+
+  // Buka kunci izin audio secara sinkron di dalam gestur klik pengguna
+  function unlockBrowserAudioSync() {
+    if (audioUnlocked) return;
+    try {
+      var a = getSharedAudio();
+      a.muted = true;
+      a.src = SILENT_WAV_DATA_URI;
+      var p = a.play();
+      if (p && typeof p.then === 'function') {
+        p.then(function () {
+          audioUnlocked = true;
+          if (a.src === SILENT_WAV_DATA_URI) {
+            a.pause();
+          }
+          a.muted = false;
+        }).catch(function () {
+          a.muted = false;
+        });
+      } else {
+        audioUnlocked = true;
+        a.muted = false;
+      }
+    } catch (_) {}
+  }
+
   function setSpeakingUi(isSpeaking, activeBtn) {
     el.btnSpeakSource.classList.remove('speaking');
     el.btnSpeakTarget.classList.remove('speaking');
@@ -907,6 +945,8 @@
   }
 
   function stopVoice() {
+    clearTimeout(ttsWatchdog);
+    ttsWatchdog = null;
     try {
       if (window.AndroidBridge && typeof window.AndroidBridge.stopSpeaking === 'function') {
         window.AndroidBridge.stopSpeaking();
@@ -916,7 +956,11 @@
       try { window.speechSynthesis.cancel(); } catch (_) {}
     }
     if (state.speakingAudio) {
-      try { state.speakingAudio.pause(); } catch (_) {}
+      try {
+        state.speakingAudio.onended = null;
+        state.speakingAudio.onerror = null;
+        state.speakingAudio.pause();
+      } catch (_) {}
       state.speakingAudio = null;
     }
     setSpeakingUi(false, null);
@@ -926,19 +970,39 @@
     setSpeakingUi(false, null);
   };
 
+  function splitSpeechChunks(text, maxLen) {
+    var words = (text || '').trim().split(/\s+/);
+    var chunks = [];
+    var cur = '';
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i];
+      if ((cur + ' ' + w).trim().length <= maxLen) {
+        cur = (cur ? cur + ' ' : '') + w;
+      } else {
+        if (cur) chunks.push(cur);
+        cur = w.length > maxLen ? w.slice(0, maxLen) : w;
+      }
+    }
+    if (cur) chunks.push(cur);
+    return chunks;
+  }
+
   function speakText(text, lang, btnEl) {
     var clean = (text || '').trim();
     if (!clean) { showToast('Belum ada teks untuk dibacakan'); return; }
     stopVoice();
     setSpeakingUi(true, btnEl);
 
+    // 1. Jalur Native Android APK
     if (window.AndroidBridge && typeof window.AndroidBridge.speak === 'function') {
       window.AndroidBridge.speak(clean, lang, state.voiceRate);
       return;
     }
 
+    // 2. Cek suara bawaan browser (Web Speech API)
     if ('speechSynthesis' in window && typeof SpeechSynthesisUtterance === 'function') {
-      var voices = window.speechSynthesis.getVoices() || [];
+      var voices = [];
+      try { voices = window.speechSynthesis.getVoices() || []; } catch (_) { voices = []; }
       var targetPrefix = lang === 'ar' ? 'ar' : 'id';
       var matchedVoice = null;
       for (var i = 0; i < voices.length; i++) {
@@ -947,43 +1011,143 @@
           break;
         }
       }
+
       if (matchedVoice || voices.length === 0) {
+        // Buka kunci audio cadangan selagi masih di dalam klik pengguna
+        unlockBrowserAudioSync();
+
         var utter = new SpeechSynthesisUtterance(clean);
         utter.lang = lang === 'ar' ? 'ar-SA' : 'id-ID';
         if (matchedVoice) utter.voice = matchedVoice;
         utter.rate = state.voiceRate;
-        utter.onend = function () { setSpeakingUi(false, null); };
-        utter.onerror = function () { playWebAudioTtsFallback(clean, lang); };
+
+        var started = false;
+        var fellBack = false;
+        function fallbackOnce() {
+          if (fellBack) return;
+          fellBack = true;
+          clearTimeout(ttsWatchdog);
+          try { window.speechSynthesis.cancel(); } catch (_) {}
+          playWebAudioTtsFallback(clean, lang);
+        }
+
+        utter.onstart = function () {
+          started = true;
+          clearTimeout(ttsWatchdog);
+        };
+        utter.onend = function () {
+          clearTimeout(ttsWatchdog);
+          if (!fellBack) setSpeakingUi(false, null);
+        };
+        utter.onerror = fallbackOnce;
+
+        try {
+          window.speechSynthesis.resume();
+        } catch (_) {}
         window.speechSynthesis.speak(utter);
+
+        // Jika browser diam > 1.1 detik (umum terjadi di mobile tanpa paket suara Arab), pindah ke audio TTS online
+        if (!matchedVoice) {
+          ttsWatchdog = setTimeout(function () {
+            if (!started) fallbackOnce();
+          }, 1100);
+        }
         return;
       }
     }
+
+    // 3. Langsung putar audio TTS online di dalam gestur klik pengguna
     playWebAudioTtsFallback(clean, lang);
   }
 
   function playWebAudioTtsFallback(text, lang) {
     var tl = lang === 'ar' ? 'ar' : 'id';
-    var chunk = text.slice(0, 180);
-    var url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + tl + '&q=' + encodeURIComponent(chunk);
-    var audio = new Audio(url);
-    audio.playbackRate = state.voiceRate;
-    state.speakingAudio = audio;
-    audio.onended = function () { setSpeakingUi(false, null); };
-    audio.onerror = function () {
+    var chunks = splitSpeechChunks(text, 160);
+    if (!chunks.length) {
       setSpeakingUi(false, null);
-      showToast('Suara tidak tersedia di mode offline browser ini');
-    };
-    try {
-      var p = audio.play();
-      if (p && typeof p.catch === 'function') {
-        p.catch(function () {
-          setSpeakingUi(false, null);
-          showToast('Aktifkan izin suara browser atau gunakan APK Android');
-        });
-      }
-    } catch (_) {
-      setSpeakingUi(false, null);
+      return;
     }
+
+    var audio = getSharedAudio();
+    state.speakingAudio = audio;
+    var chunkIndex = 0;
+
+    function buildUrls(q) {
+      var enc = encodeURIComponent(q);
+      return [
+        'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + tl + '&q=' + enc,
+        'https://translate.google.com/translate_tts?ie=UTF-8&client=gtx&tl=' + tl + '&q=' + enc
+      ];
+    }
+
+    function playNextChunk() {
+      if (chunkIndex >= chunks.length) {
+        setSpeakingUi(false, null);
+        return;
+      }
+      var urls = buildUrls(chunks[chunkIndex]);
+      var urlIdx = 0;
+
+      function tryUrl() {
+        if (urlIdx >= urls.length) {
+          // Upaya terakhir: SpeechSynthesis dengan suara default browser jika tersedia
+          if ('speechSynthesis' in window && typeof SpeechSynthesisUtterance === 'function') {
+            try {
+              var u = new SpeechSynthesisUtterance(chunks.slice(chunkIndex).join(' '));
+              u.lang = lang === 'ar' ? 'ar-SA' : 'id-ID';
+              u.rate = state.voiceRate;
+              u.onend = function () { setSpeakingUi(false, null); };
+              u.onerror = function () {
+                setSpeakingUi(false, null);
+                showToast('Suara tidak tersedia saat offline atau diblokir browser');
+              };
+              window.speechSynthesis.speak(u);
+              return;
+            } catch (_) {}
+          }
+          setSpeakingUi(false, null);
+          showToast('Gagal memuat audio suara. Periksa koneksi internet Anda.');
+          return;
+        }
+
+        audio.muted = false;
+        audio.src = urls[urlIdx];
+        try { audio.playbackRate = state.voiceRate; } catch (_) {}
+
+        audio.onended = function () {
+          chunkIndex++;
+          playNextChunk();
+        };
+
+        audio.onerror = function () {
+          urlIdx++;
+          tryUrl();
+        };
+
+        try {
+          var p = audio.play();
+          if (p && typeof p.catch === 'function') {
+            p.catch(function (err) {
+              var name = err && err.name ? err.name : '';
+              if (name === 'NotAllowedError') {
+                setSpeakingUi(false, null);
+                showToast('Ketuk tombol Suara sekali lagi untuk memutar audio');
+              } else {
+                urlIdx++;
+                tryUrl();
+              }
+            });
+          }
+        } catch (_) {
+          urlIdx++;
+          tryUrl();
+        }
+      }
+
+      tryUrl();
+    }
+
+    playNextChunk();
   }
 
   // ---- Input Audio -> Terjemah (Mikrofon Langsung & File Audio) ----
@@ -1613,7 +1777,12 @@
     bindEvents();
 
     if ('speechSynthesis' in window) {
-      try { window.speechSynthesis.getVoices(); } catch (_) {}
+      try {
+        window.speechSynthesis.getVoices();
+        window.speechSynthesis.onvoiceschanged = function () {
+          try { window.speechSynthesis.getVoices(); } catch (_) {}
+        };
+      } catch (_) {}
     }
 
     if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {

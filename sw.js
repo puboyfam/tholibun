@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mutarjim-ilmu-v3';
+const CACHE_NAME = 'mutarjim-ilmu-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -29,6 +29,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = event.request.url;
   if (
+    url.includes('translate.google.com') ||
     url.includes('translate.googleapis.com') ||
     url.includes('mymemory.translated.net') ||
     url.includes('generativelanguage.googleapis.com')
