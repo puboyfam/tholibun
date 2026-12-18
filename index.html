@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="id" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F6E56" />
+  <meta name="description" content="Mutarjim Ilmu — Penerjemah Arab-Indonesia cepat sesuai kaidah Nahwu dengan keyboard Arab berharakat besar, suara, audio input, dan analisis Isim Mufrad, Mutsanna, serta Jama'." />
+  <title>Mutarjim Ilmu — Arab ⇄ Indonesia</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="font-size-large kb-open">
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">ض</div>
+        <div class="brand-text">
+          <h1>Mutarjim Ilmu</h1>
+          <span class="brand-sub">Arab ⇄ Indonesia • Nahwu, Suara, Audio &amp; Analisis Isim</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="status-pill" id="netStatus" title="Status koneksi terjemahan">
+          <span class="status-dot"></span>
+          <span class="hide-xs" id="netStatusText">Online</span>
+        </div>
+
+        <div class="font-controls" role="group" aria-label="Ukuran huruf Arab">
+          <button type="button" class="icon-btn" id="btnFontDown" title="Perkecil huruf Arab">A-</button>
+          <button type="button" class="icon-btn" id="btnFontUp" title="Perbesar huruf Arab">A+</button>
+        </div>
+
+        <button type="button" class="icon-btn" id="btnSpeed" title="Kecepatan suara bacaan">
+          🔊<span id="speedLabel">1.0x</span>
+        </button>
+
+        <button type="button" class="icon-btn" id="btnHistory" title="Riwayat &amp; Tersimpan">
+          ★ <span class="hide-xs">Riwayat</span>
+        </button>
+
+        <button type="button" class="icon-btn" id="btnTheme" title="Mode Siang / Malam" aria-label="Ubah tema">
+          🌙
+        </button>
+      </div>
+    </header>
+
+    <!-- Language Direction Bar -->
+    <section class="direction-bar" aria-label="Arah terjemahan">
+      <button type="button" class="lang-tab source-side" id="btnFromLang" dir="ltr" title="Klik untuk menukar arah terjemahan">
+        <span class="dir-role">Dari</span>
+        <span class="dir-name" id="fromLangName">Arab (العربية)</span>
+      </button>
+
+      <button type="button" class="swap-btn" id="btnSwap" title="Tukar arah bahasa (Arab ⇄ Indonesia)" aria-label="Tukar arah bahasa">
+        ⇄
+      </button>
+
+      <button type="button" class="lang-tab target-side" id="btnToLang" dir="ltr" title="Klik untuk menukar arah terjemahan">
+        <span class="dir-role">Ke</span>
+        <span class="dir-name" id="toLangName">Indonesia</span>
+      </button>
+    </section>
+
+    <!-- Main Translator Panels -->
+    <main class="translator-grid">
+      <!-- Source Card -->
+      <section class="panel source-panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span class="lang-pill" id="sourceLangLabel">Arab (عربي)</span>
+            <span class="char-count" id="charCount">0 huruf</span>
+          </div>
+          <div class="panel-tools">
+            <button type="button" class="tool-btn audio-btn" id="btnMicAudio" title="Terjemahkan dari suara mikrofon langsung">
+              🎙️ <span class="btn-label" id="micBtnLabel">Rekam</span>
+            </button>
+            <button type="button" class="tool-btn" id="btnFileAudio" title="Pilih file rekaman audio (.mp3, .wav, .m4a, .ogg)">
+              📂 <span class="btn-label">Audio</span>
+            </button>
+            <input type="file" id="audioFileInput" accept="audio/*" class="hidden" />
+            <button type="button" class="tool-btn" id="btnStripHarakat" title="Bersihkan semua harakat dari teks Arab">
+              No Harakat
+            </button>
+            <button type="button" class="tool-btn voice-btn" id="btnSpeakSource" title="Dengar suara teks sumber">
+              🔊 <span class="btn-label">Suara</span>
+            </button>
+            <button type="button" class="tool-btn" id="btnCopySource" title="Salin teks sumber">
+              Salin
+            </button>
+            <button type="button" class="tool-btn danger" id="btnClear" title="Hapus teks">
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <!-- Bar Status Rekam / File Audio -->
+        <div class="audio-bar hidden" id="audioLiveBar" aria-live="polite">
+          <span class="rec-dot"></span>
+          <span class="audio-bar-text" id="audioLiveText">Mendengarkan suara...</span>
+          <select id="audioLangSelect" class="audio-lang-select" title="Bahasa suara yang masuk">
+            <option value="auto">Otomatis</option>
+            <option value="ar-SA">Arab (ar-SA)</option>
+            <option value="id-ID">Indonesia (id-ID)</option>
+          </select>
+          <button type="button" class="tool-btn danger" id="btnStopMic">⏹ Selesai</button>
+        </div>
+
+        <div class="audio-file-bar hidden" id="audioFileBar">
+          <div class="audio-file-top">
+            <span class="audio-file-name" id="audioFileName">audio.mp3</span>
+            <button type="button" class="tool-btn" id="btnAudioKeyToggle" title="Atur Gemini API Key (opsional untuk transkrip file audio langsung)">🔑 API Key</button>
+            <button type="button" class="tool-btn danger" id="btnCloseAudioFile" title="Tutup file audio">✕</button>
+          </div>
+          <audio id="uploadedAudioPlayer" controls class="audio-player"></audio>
+          <div class="audio-key-box hidden" id="audioKeyBox">
+            <input type="password" id="geminiKeyInput" class="api-key-input" placeholder="Tempel Gemini API Key (disimpan lokal di browser)..." />
+            <button type="button" class="tool-btn primary" id="btnSaveAudioKey">Simpan</button>
+          </div>
+          <div class="audio-file-actions">
+            <button type="button" class="translate-now-btn small" id="btnTranscribeAudioFile">Transkrip &amp; Terjemahkan Audio ⚡</button>
+            <button type="button" class="tool-btn" id="btnPlayAndMic" title="Putar file audio sambil tangkap lewat mikrofon">🎙️ Tangkap via Mikrofon</button>
+          </div>
+        </div>
+
+        <div class="textarea-wrap">
+          <textarea
+            id="sourceInput"
+            class="text-box arabic-text"
+            dir="rtl"
+            lang="ar"
+            rows="3"
+            placeholder="Ketik teks Arab di sini..."
+            autocomplete="off"
+            autocorrect="off"
+            spellcheck="false"
+          ></textarea>
+        </div>
+
+        <div class="source-footer">
+          <button type="button" class="kb-toggle-btn" id="btnToggleKb" title="Tampilkan atau sembunyikan keyboard Arab">
+            ⌨ <span id="kbToggleLabel">Sembunyikan</span>
+          </button>
+          <button type="button" class="kb-toggle-btn subtle" id="btnSysKb" title="Gunakan keyboard sistem HP">
+            📱 <span id="sysKbLabel">Layar</span>
+          </button>
+          <button type="button" class="translate-now-btn" id="btnTranslate">
+            Terjemahkan ⚡
+          </button>
+        </div>
+      </section>
+
+      <!-- Result Card -->
+      <section class="panel result-panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span class="lang-pill accent" id="targetLangLabel">Indonesia</span>
+            <span class="engine-badge" id="engineBadge">Siap</span>
+          </div>
+          <div class="panel-tools">
+            <button type="button" class="tool-btn" id="btnSaveFav" title="Simpan ke Favorit">
+              ☆ <span class="btn-label">Simpan</span>
+            </button>
+            <button type="button" class="tool-btn voice-btn primary" id="btnSpeakTarget" title="Dengar suara hasil terjemahan">
+              🔊 <span class="btn-label">Putar Suara</span>
+            </button>
+            <button type="button" class="tool-btn" id="btnCopyTarget" title="Salin hasil terjemahan">
+              Salin
+            </button>
+          </div>
+        </div>
+
+        <div class="result-body" id="resultBody">
+          <div id="targetOutput" class="result-text" dir="ltr" lang="id">
+            <span class="placeholder-text">Hasil terjemahan akan muncul secara cepat di sini...</span>
+          </div>
+          <div id="translitOutput" class="translit-box hidden" aria-label="Cara baca Latin"></div>
+
+          <!-- Rekomendasi & Saran Tata Bahasa (Nahwu / Fushah / Alternatif) -->
+          <div id="suggestionsBox" class="suggestions-box hidden" aria-label="Rekomendasi Tata Bahasa dan Kalimat">
+            <div class="suggestions-head">
+              <span>💡 Rekomendasi Tata Bahasa &amp; Alternatif Kalimat</span>
+            </div>
+            <div id="suggestionsList" class="suggestions-list"></div>
+          </div>
+        </div>
+
+        <div class="result-footer">
+          <span id="latencyInfo" class="latency-info">Ketik kalimat atau rekam suara untuk menerjemahkan</span>
+          <button type="button" class="tool-btn hidden" id="btnStopVoice">⏹ Hentikan Suara</button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Panel Analisis Kata Dasar (Isim Mufrad) & Opsi Mutsanna / Jama' -->
+    <section class="morph-panel" id="morphPanel" aria-label="Analisis Kata Dasar Isim Mufrad, Mutsanna, dan Jama'">
+      <div class="morph-header">
+        <div class="morph-title-group">
+          <span class="morph-icon" aria-hidden="true">📖</span>
+          <div>
+            <h2>Kata Dasar (Isim Mufrad) &amp; Mutsanna / Jama'</h2>
+            <p class="morph-sub" id="morphSubInfo">Ketik atau terjemahkan kata Arab lalu pilih katanya untuk melihat Isim Mufrad, Mutsanna (2), dan Jama' (3+).</p>
+          </div>
+        </div>
+        <button type="button" class="tool-btn morph-collapse-btn" id="btnToggleMorph" aria-expanded="false">
+          <span id="morphToggleLabel">Buka</span>
+        </button>
+      </div>
+
+      <div class="morph-body" id="morphBody">
+        <!-- Pilihan Kata Arab dalam Kalimat -->
+        <div class="morph-tokens-bar hidden" id="morphTokensBar" dir="rtl"></div>
+
+        <!-- Detail Analisis & Opsi Bentuk -->
+        <div class="morph-detail hidden" id="morphDetail">
+          <!-- Ringkasan Kata Dasar (Isim Mufrad) -->
+          <div class="morph-base-card">
+            <div class="morph-badges">
+              <span class="m-badge number" id="morphCurrentNumber">Isim Mufrad</span>
+              <span class="m-badge pos" id="morphPosLabel">Isim Mudzakkar</span>
+              <span class="m-badge source" id="morphCuratedBadge">Kamus Nahwu</span>
+            </div>
+
+            <div class="morph-base-row">
+              <div class="morph-base-main">
+                <span class="morph-label">Kata Dasar (Isim Mufrad):</span>
+                <div class="morph-ar-big" id="morphMufradAr" dir="rtl" lang="ar"></div>
+                <div class="morph-meaning" id="morphMufradMeaning"></div>
+              </div>
+              <div class="morph-base-actions">
+                <button type="button" class="tool-btn voice-btn" id="btnSpeakMufrad" title="Dengar pelafalan Isim Mufrad">🔊 Suara</button>
+                <button type="button" class="tool-btn" id="btnCopyMufrad" title="Salin Isim Mufrad">Salin</button>
+              </div>
+            </div>
+
+            <p class="morph-explanation" id="morphExplanation"></p>
+          </div>
+
+          <!-- Opsi untuk mengetahui hasil Mufrad / Mutsanna / Jama' -->
+          <div class="morph-options-wrap" id="morphOptionsWrap">
+            <div class="morph-options-header">
+              <span>Pilih Bentuk untuk Melihat Hasilnya:</span>
+              <div class="morph-form-tabs" role="tablist">
+                <button type="button" class="form-tab active" data-form="mufrad">١ • Mufrad (Tunggal)</button>
+                <button type="button" class="form-tab" data-form="mutsanna">٢ • Mutsanna (2)</button>
+                <button type="button" class="form-tab" data-form="jama">٣+ • Jama' (Jamak)</button>
+              </div>
+            </div>
+
+            <!-- Kotak Hasil Bentuk Terpilih -->
+            <div class="morph-result-card" id="morphResultCard">
+              <div class="morph-forms-grid" id="morphFormsGrid"></div>
+              <p class="morph-rule-note" id="morphRuleNote"></p>
+
+              <!-- Pratinjau Perubahan dalam Kalimat -->
+              <div class="morph-sentence-preview hidden" id="morphSentencePreview">
+                <div class="preview-head">
+                  <span>Pratinjau jika diubah dalam kalimat:</span>
+                  <div class="preview-case-toggle" id="previewCaseToggle">
+                    <button type="button" class="case-pill active" data-case="marfu">Marfu' (Subjek)</button>
+                    <button type="button" class="case-pill" data-case="manshub">Manshub/Majrur (Objek)</button>
+                  </div>
+                </div>
+                <div class="preview-ar" id="morphPreviewAr" dir="rtl" lang="ar"></div>
+                <div class="preview-actions">
+                  <button type="button" class="tool-btn voice-btn" id="btnSpeakPreview">🔊 Dengar Kalimat</button>
+                  <button type="button" class="translate-now-btn small" id="btnApplyToSentence">Terapkan &amp; Terjemahkan ⚡</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Built-in Clear Arabic Keyboard with Large Harakat -->
+    <section class="keyboard-dock" id="arabicKeyboard" aria-label="Keyboard Bahasa Arab dengan Tanda Baca Besar">
+      <div class="kb-toolbar">
+        <div class="kb-tabs" role="tablist">
+          <button type="button" class="kb-tab active" data-layout="standard">Standar</button>
+          <button type="button" class="kb-tab" data-layout="hijaiyah">Hijaiyah (ا ب ت)</button>
+          <button type="button" class="kb-tab" data-layout="symbols">١٢٣ &amp; Tanda</button>
+        </div>
+        <div class="kb-toggles">
+          <label class="toggle-chip" title="Tampilkan nama harakat di bawah simbol">
+            <input type="checkbox" id="chkHarakatNames" checked />
+            <span>Nama</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Dedicated Large Harakat & Tanda Baca Strip -->
+      <div class="harakat-panel" aria-label="Baris Tanda Baca / Harakat Besar">
+        <div class="harakat-strip" id="harakatStrip"></div>
+      </div>
+
+      <!-- Arabic Letters Grid -->
+      <div class="keys-container" id="keysContainer" dir="rtl"></div>
+
+      <!-- Bottom Action Row -->
+      <div class="kb-bottom-row">
+        <button type="button" class="key-action wide" id="keyNewline" title="Baris baru">↵ Baris</button>
+        <button type="button" class="key-action space" id="keySpace" title="Spasi">مَسَافَة • Spasi</button>
+        <button type="button" class="key-action" id="keyClearHarakatChar" title="Hapus harakat pada huruf sebelum kursor">Hapus Harakat</button>
+        <button type="button" class="key-action backspace" id="keyBackspace" title="Hapus satu karakter/harakat">⌫ Hapus</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- History & Favorites Drawer -->
+  <div class="drawer-backdrop hidden" id="drawerBackdrop"></div>
+  <aside class="drawer hidden" id="historyDrawer" aria-label="Riwayat dan Favorit">
+    <div class="drawer-header">
+      <h2>Riwayat &amp; Tersimpan</h2>
+      <button type="button" class="icon-btn" id="btnCloseDrawer" aria-label="Tutup">✕</button>
+    </div>
+    <div class="drawer-tabs">
+      <button type="button" class="drawer-tab active" data-tab="history">Riwayat Terakhir</button>
+      <button type="button" class="drawer-tab" data-tab="favorites">Favorit ★</button>
+    </div>
+    <div class="drawer-list" id="drawerList"></div>
+    <div class="drawer-footer">
+      <button type="button" class="tool-btn danger" id="btnClearHistory">Bersihkan Riwayat</button>
+    </div>
+  </aside>
+
+  <!-- Toast Notification -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="dict.js"></script>
+  <script src="grammar.js"></script>
+  <script src="morphology.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
