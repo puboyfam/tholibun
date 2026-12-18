@@ -54,7 +54,9 @@
     fontClasses: ['font-size-medium', 'font-size-large', 'font-size-xlarge'],
     voiceRate: 1.0,
     dark: false,
+    showHarakat: true,
     showHarakatNames: true,
+    sourceHarakatBackup: '',
     activeDrawerTab: 'history',
     lastResult: null,
     reqSeq: 0,
@@ -133,6 +135,8 @@
     btnSysKb: $('btnSysKb'),
     sysKbLabel: $('sysKbLabel'),
     btnTranslate: $('btnTranslate'),
+    btnToggleHarakat: $('btnToggleHarakat'),
+    harakatToggleLabel: $('harakatToggleLabel'),
     btnSaveFav: $('btnSaveFav'),
     btnSpeakTarget: $('btnSpeakTarget'),
     btnCopyTarget: $('btnCopyTarget'),
@@ -168,6 +172,7 @@
     arabicKeyboard: $('arabicKeyboard'),
     harakatStrip: $('harakatStrip'),
     keysContainer: $('keysContainer'),
+    chkShowHarakat: $('chkShowHarakat'),
     chkHarakatNames: $('chkHarakatNames'),
     keyNewline: $('keyNewline'),
     keySpace: $('keySpace'),
@@ -224,6 +229,58 @@
 
   function setCaretPos(input, pos) {
     try { input.setSelectionRange(pos, pos); } catch (_) {}
+  }
+
+  function formatArabicDisplay(text) {
+    if (!text) return '';
+    return state.showHarakat ? text : window.IlmuDict.stripHarakat(text);
+  }
+
+  function applyHarakatDisplayOption(withSourceToggle) {
+    if (el.btnToggleHarakat) {
+      el.btnToggleHarakat.classList.toggle('active-toggle', state.showHarakat);
+    }
+    if (el.harakatToggleLabel) {
+      el.harakatToggleLabel.textContent = state.showHarakat ? 'Harakat: ON' : 'Harakat: OFF';
+    }
+    if (el.chkShowHarakat) {
+      el.chkShowHarakat.checked = state.showHarakat;
+    }
+    if (el.harakatStrip && el.harakatStrip.parentElement) {
+      el.harakatStrip.parentElement.classList.toggle('hidden', !state.showHarakat);
+    }
+    if (el.chkHarakatNames && el.chkHarakatNames.parentElement) {
+      el.chkHarakatNames.parentElement.classList.toggle('hidden', !state.showHarakat);
+    }
+
+    if (withSourceToggle && el.sourceInput) {
+      var cur = el.sourceInput.value;
+      if (!state.showHarakat) {
+        if (ALL_HARAKAT_REGEX.test(cur)) {
+          state.sourceHarakatBackup = cur;
+          el.sourceInput.value = window.IlmuDict.stripHarakat(cur);
+          updateCharCount();
+        }
+      } else if (state.sourceHarakatBackup) {
+        if (window.IlmuDict.stripHarakat(state.sourceHarakatBackup) === window.IlmuDict.stripHarakat(cur)) {
+          el.sourceInput.value = state.sourceHarakatBackup;
+          updateCharCount();
+        }
+      }
+    }
+
+    if (state.lastResult && state.lastResult.rawResObj) {
+      renderTranslationResult(
+        state.lastResult.src,
+        state.lastResult.rawResObj,
+        state.lastResult.sl,
+        state.lastResult.tl,
+        state.lastResult.ms,
+        state.lastResult.fromCache
+      );
+    } else if (state.morphSourceText) {
+      refreshMorphologyPanel(state.morphSourceText);
+    }
   }
 
   function transliterateArabic(text) {
@@ -630,6 +687,7 @@
 
     suggestions.forEach(function (sug) {
       var isArabicText = /[\u0600-\u06FF]/.test(sug.text);
+      var displaySugText = isArabicText ? formatArabicDisplay(sug.text) : sug.text;
       var card = document.createElement('div');
       card.className = 'suggestion-card ' + sug.type;
 
@@ -637,7 +695,7 @@
         '<div class="suggestion-top">' +
           '<span class="suggestion-tag">' + escapeHtml(sug.title) + '</span>' +
         '</div>' +
-        '<div class="suggestion-text' + (isArabicText ? ' ar' : '') + '">' + escapeHtml(sug.text) + '</div>' +
+        '<div class="suggestion-text' + (isArabicText ? ' ar' : '') + '">' + escapeHtml(displaySugText) + '</div>' +
         (sug.note ? '<div class="suggestion-note">' + escapeHtml(sug.note) + '</div>' : '') +
         '<div class="suggestion-actions">' +
           '<button type="button" class="tool-btn sug-apply">Gunakan Saran</button>' +
@@ -647,16 +705,18 @@
 
       card.querySelector('.sug-apply').addEventListener('click', function () {
         if (sug.actionType === 'apply-source') {
-          el.sourceInput.value = sug.text;
+          el.sourceInput.value = formatArabicDisplay(sug.text);
+          state.sourceHarakatBackup = sug.text;
           updateCharCount();
           performTranslate(true);
           showToast('Saran diterapkan ke teks sumber ✓');
         } else {
+          var nextRes = { text: sug.text, translit: isArabicText ? transliterateArabic(sug.text) : '', engine: 'Saran Nahwu', alternatives: resObj.alternatives || [] };
           state.lastResult = {
             src: src, dst: sug.text, sl: sl, tl: tl,
-            translit: isArabicText ? transliterateArabic(sug.text) : ''
+            translit: nextRes.translit, rawResObj: nextRes, ms: 0, fromCache: false
           };
-          el.targetOutput.textContent = sug.text;
+          el.targetOutput.textContent = isArabicText ? formatArabicDisplay(sug.text) : sug.text;
           if (isArabicText) {
             var cb = transliterateArabic(sug.text);
             if (cb) {
@@ -674,7 +734,7 @@
       });
 
       card.querySelector('.sug-copy').addEventListener('click', function () {
-        copyText(sug.text, 'Saran kalimat');
+        copyText(displaySugText, 'Saran kalimat');
       });
 
       el.suggestionsList.appendChild(card);
@@ -682,12 +742,15 @@
   }
 
   function renderTranslationResult(src, resObj, sl, tl, ms, fromCache) {
-    state.lastResult = { src: src, dst: resObj.text, sl: sl, tl: tl, translit: resObj.translit || '' };
+    state.lastResult = {
+      src: src, dst: resObj.text, sl: sl, tl: tl,
+      translit: resObj.translit || '', rawResObj: resObj, ms: ms, fromCache: fromCache
+    };
 
     el.targetOutput.className = 'result-text' + (tl === 'ar' ? ' arabic-text' : '');
     el.targetOutput.dir = tl === 'ar' ? 'rtl' : 'ltr';
     el.targetOutput.lang = tl;
-    el.targetOutput.textContent = resObj.text;
+    el.targetOutput.textContent = tl === 'ar' ? formatArabicDisplay(resObj.text) : resObj.text;
 
     var caraBaca = resObj.translit || transliterateArabic(sl === 'ar' ? src : resObj.text);
     if (caraBaca) {
@@ -758,7 +821,7 @@
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'morph-token-chip' + (idx === defaultIdx ? ' active' : '');
-      btn.textContent = tok.clean;
+      btn.textContent = formatArabicDisplay(tok.clean);
       btn.addEventListener('click', function () {
         state.selectedTokenIdx = idx;
         var chips = el.morphTokensBar.querySelectorAll('.morph-token-chip');
@@ -789,7 +852,7 @@
     el.morphPosLabel.textContent = info.posLabel;
     el.morphCuratedBadge.textContent = info.isCurated ? 'Kamus Ilmu' : 'Analisis Kaidah';
 
-    el.morphMufradAr.textContent = info.mufrad.ar;
+    el.morphMufradAr.textContent = formatArabicDisplay(info.mufrad.ar);
     var lat = transliterateArabic(info.mufrad.ar);
     el.morphMufradMeaning.textContent = '"' + info.mufrad.meaning + '"' + (lat ? '  •  (' + lat + ')' : '');
     el.morphExplanation.textContent = info.explanation;
@@ -810,14 +873,15 @@
 
   function buildCaseBoxHtml(label, arText, meaningText) {
     var lat = transliterateArabic(arText);
+    var displayAr = formatArabicDisplay(arText);
     return (
       '<div class="form-case-box">' +
         '<span class="form-case-label">' + escapeHtml(label) + '</span>' +
-        '<div class="form-case-ar" dir="rtl" lang="ar">' + escapeHtml(arText) + '</div>' +
+        '<div class="form-case-ar" dir="rtl" lang="ar">' + escapeHtml(displayAr) + '</div>' +
         '<div class="form-case-meaning">' + escapeHtml(meaningText) + (lat ? ' • (' + escapeHtml(lat) + ')' : '') + '</div>' +
         '<div class="form-case-actions">' +
           '<button type="button" class="tool-btn voice-btn morph-speak-btn" data-ar="' + escapeHtml(arText) + '">🔊 Suara</button>' +
-          '<button type="button" class="tool-btn morph-copy-btn" data-ar="' + escapeHtml(arText) + '">Salin</button>' +
+          '<button type="button" class="tool-btn morph-copy-btn" data-ar="' + escapeHtml(displayAr) + '">Salin</button>' +
         '</div>' +
       '</div>'
     );
@@ -889,7 +953,7 @@
       b.classList.toggle('active', b.getAttribute('data-case') === state.selectedPreviewCase);
     });
 
-    el.morphPreviewAr.textContent = buildModifiedSentence();
+    el.morphPreviewAr.textContent = formatArabicDisplay(buildModifiedSentence());
   }
 
   // ---- Suara / TTS (Web + GitHub Pages + Native Android) ----
@@ -1396,11 +1460,13 @@
     var prevResultText = (state.lastResult && state.lastResult.dst) ? state.lastResult.dst.trim() : '';
     state.direction = state.direction === 'ar-id' ? 'id-ar' : 'ar-id';
     state.lastResult = null;
+    state.sourceHarakatBackup = '';
     applyDirectionUI();
     showToast(state.direction === 'ar-id' ? 'Arah: Arab → Indonesia' : 'Arah: Indonesia → Arab');
 
     if (prevResultText) {
-      el.sourceInput.value = prevResultText;
+      el.sourceInput.value = state.direction === 'ar-id' ? formatArabicDisplay(prevResultText) : prevResultText;
+      if (state.direction === 'ar-id') state.sourceHarakatBackup = prevResultText;
       updateCharCount();
       performTranslate(true);
     } else if (el.sourceInput.value.trim()) {
@@ -1427,6 +1493,7 @@
       fontSizeIndex: state.fontSizeIndex,
       voiceRate: state.voiceRate,
       dark: state.dark,
+      showHarakat: state.showHarakat,
       showHarakatNames: state.showHarakatNames,
       kbLayout: state.kbLayout
     });
@@ -1535,6 +1602,7 @@
   }
 
   function onInputChanged() {
+    state.sourceHarakatBackup = '';
     updateCharCount();
     clearTimeout(state.debounceTimer);
     state.debounceTimer = setTimeout(function () { performTranslate(false); }, 340);
@@ -1606,7 +1674,29 @@
     });
 
     el.btnCopySource.addEventListener('click', function () { copyText(el.sourceInput.value.trim(), 'Teks sumber'); });
-    el.btnCopyTarget.addEventListener('click', function () { copyText(state.lastResult ? state.lastResult.dst : '', 'Terjemahan'); });
+    el.btnCopyTarget.addEventListener('click', function () {
+      var shown = el.targetOutput.querySelector('.placeholder-text') ? '' : el.targetOutput.textContent.trim();
+      copyText(shown, 'Terjemahan');
+    });
+
+    function toggleHarakatOption() {
+      state.showHarakat = !state.showHarakat;
+      applyHarakatDisplayOption(true);
+      savePrefs();
+      showToast(state.showHarakat ? 'Penulisan Arab: Dengan Harakat' : 'Penulisan Arab: Tanpa Harakat');
+    }
+
+    if (el.btnToggleHarakat) {
+      el.btnToggleHarakat.addEventListener('click', toggleHarakatOption);
+    }
+    if (el.chkShowHarakat) {
+      el.chkShowHarakat.addEventListener('change', function () {
+        state.showHarakat = el.chkShowHarakat.checked;
+        applyHarakatDisplayOption(true);
+        savePrefs();
+        showToast(state.showHarakat ? 'Penulisan Arab: Dengan Harakat' : 'Penulisan Arab: Tanpa Harakat');
+      });
+    }
 
     el.btnSpeakSource.addEventListener('click', function () {
       speakText(el.sourceInput.value, getSourceAndTargetLang().sl, el.btnSpeakSource);
@@ -1624,7 +1714,7 @@
       if (state.selectedAnalysis) speakText(state.selectedAnalysis.mufrad.ar, 'ar', el.btnSpeakMufrad);
     });
     el.btnCopyMufrad.addEventListener('click', function () {
-      if (state.selectedAnalysis) copyText(state.selectedAnalysis.mufrad.ar, 'Isim Mufrad');
+      if (state.selectedAnalysis) copyText(formatArabicDisplay(state.selectedAnalysis.mufrad.ar), 'Isim Mufrad');
     });
 
     var formTabs = document.querySelectorAll('.form-tab');
@@ -1756,6 +1846,7 @@
       if (typeof prefs.fontSizeIndex === 'number') state.fontSizeIndex = prefs.fontSizeIndex;
       if (typeof prefs.voiceRate === 'number') state.voiceRate = prefs.voiceRate;
       if (typeof prefs.dark === 'boolean') state.dark = prefs.dark;
+      if (typeof prefs.showHarakat === 'boolean') state.showHarakat = prefs.showHarakat;
       if (typeof prefs.showHarakatNames === 'boolean') state.showHarakatNames = prefs.showHarakatNames;
       if (prefs.kbLayout && LAYOUTS[prefs.kbLayout]) state.kbLayout = prefs.kbLayout;
     }
@@ -1765,6 +1856,7 @@
     el.speedLabel.textContent = state.voiceRate === 1.0 ? '1.0x' : '0.75x';
     el.chkHarakatNames.checked = state.showHarakatNames;
     el.harakatStrip.classList.toggle('hide-hk-names', !state.showHarakatNames);
+    applyHarakatDisplayOption(false);
 
     var kbTabs = document.querySelectorAll('.kb-tab');
     Array.prototype.forEach.call(kbTabs, function (t) {

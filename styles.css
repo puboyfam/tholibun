@@ -367,6 +367,12 @@ html, body {
   border-color: var(--accent);
 }
 
+.tool-btn.active-toggle {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--key-harakat-border);
+}
+
 .tool-btn.danger {
   color: var(--danger);
 }

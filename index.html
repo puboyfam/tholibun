@@ -160,6 +160,9 @@
             <span class="engine-badge" id="engineBadge">Siap</span>
           </div>
           <div class="panel-tools">
+            <button type="button" class="tool-btn active-toggle" id="btnToggleHarakat" title="Tampilkan atau sembunyikan harakat pada tulisan Arab">
+              َحً <span id="harakatToggleLabel">Harakat</span>
+            </button>
             <button type="button" class="tool-btn" id="btnSaveFav" title="Simpan ke Favorit">
               ☆ <span class="btn-label">Simpan</span>
             </button>
@@ -284,6 +287,10 @@
           <button type="button" class="kb-tab" data-layout="symbols">١٢٣ &amp; Tanda</button>
         </div>
         <div class="kb-toggles">
+          <label class="toggle-chip" title="Tampilkan atau sembunyikan baris harakat di keyboard">
+            <input type="checkbox" id="chkShowHarakat" checked />
+            <span>Harakat</span>
+          </label>
           <label class="toggle-chip" title="Tampilkan nama harakat di bawah simbol">
             <input type="checkbox" id="chkHarakatNames" checked />
             <span>Nama</span>

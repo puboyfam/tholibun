@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mutarjim-ilmu-v4';
+const CACHE_NAME = 'mutarjim-ilmu-v5';
 const ASSETS = [
   './',
   './index.html',
